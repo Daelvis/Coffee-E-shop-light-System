@@ -1,0 +1,636 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>後台管理</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://unpkg.com/vue@3/dist/vue.global.js"></script>
+    <script src="https://html2canvas.hertzen.com/dist/html2canvas.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/xlsx-js-style@1.2.0/dist/xlsx.bundle.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <style>
+        .fade-enter-active,
+        .fade-leave-active {
+            transition: opacity 0.5s;
+        }
+
+        .fade-enter-from,
+        .fade-leave-to {
+            opacity: 0;
+        }
+
+        #receipt-template {
+            width: 800px;
+            background: white;
+            padding: 40px;
+            font-family: 'Helvetica', 'Arial', sans-serif;
+            color: #000;
+            position: fixed;
+            left: -9999px;
+            top: 0;
+            z-index: -1;
+        }
+
+        .receipt-table td {
+            padding: 4px 0;
+            vertical-align: bottom;
+        }
+    </style>
+</head>
+
+<body class="bg-gray-100 text-gray-800 font-sans">
+
+    <div id="admin" class="container mx-auto p-6">
+        <div class="flex justify-between items-center mb-8">
+            <h1 class="text-3xl font-bold text-stone-800">後台管理系統</h1>
+            <div class="flex gap-4">
+                <a href="/api/export" target="_blank"
+                    class="bg-green-600 text-white px-4 py-2 rounded hover:bg-green-700 flex items-center gap-2 shadow">📥
+                    匯出 Excel</a>
+                <a href="/" class="text-blue-600 hover:underline flex items-center">回首頁</a>
+            </div>
+        </div>
+
+        <!-- 🔥 待烘焙 / 備貨清單 (只顯示有打勾的訂單) -->
+        <div class="bg-stone-800 text-white p-6 rounded shadow mb-8 border-t-4 border-yellow-500">
+            <div class="flex justify-between items-center mb-4">
+                <h2 class="text-xl font-bold flex items-center gap-2">🔥 待烘焙 / 備貨排程 <span
+                        class="text-xs font-normal text-stone-400">(只顯示「排程」中的訂單)</span></h2>
+                <button @click="showCompletedItems = !showCompletedItems"
+                    class="text-xs bg-stone-600 hover:bg-stone-500 px-3 py-1.5 rounded transition">
+                    {{ showCompletedItems ? '🙈 隱藏已完成紀錄' : '📜 顯示已完成紀錄' }}
+                </button>
+            </div>
+
+            <div v-if="Object.keys(roastingDashboard).length === 0" class="text-center text-stone-500 py-4">目前沒有待處理的項目
+                🎉</div>
+
+            <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+                <div v-for="(group, prodName) in roastingDashboard" :key="prodName"
+                    class="bg-stone-700 p-4 rounded border border-stone-600">
+                    <div class="flex justify-between items-center mb-2 border-b border-stone-600 pb-2">
+                        <h3 class="font-bold text-lg text-yellow-400">{{ prodName }}</h3>
+                        <div class="text-sm">
+                            <span class="text-stone-300">待處理: <b class="text-white">{{ group.pendingCount }}</b></span>
+                            /
+                            <span class="text-gray-500">已備妥: {{ group.roastedCount }}</span>
+                        </div>
+                    </div>
+
+                    <!-- 待處理列表 -->
+                    <div v-if="group.pending.length > 0" class="mb-3 space-y-1">
+                        <div v-for="item in group.pending"
+                            class="flex justify-between items-center bg-white text-stone-900 px-2 py-1 rounded text-sm">
+                            <span>訂單 #{{ item.orderId }} <span class="font-bold">x {{ item.qty }}</span></span>
+                            <button @click="updateItemStatus(item, 'roasted')"
+                                class="bg-stone-800 text-white text-xs px-2 py-0.5 rounded hover:bg-stone-600">✅
+                                已備妥</button>
+                        </div>
+                    </div>
+
+                    <!-- 已備妥列表 -->
+                    <div v-if="group.roasted.length > 0" class="space-y-1">
+                        <div v-for="item in group.roasted"
+                            class="flex justify-between items-center bg-stone-600 text-stone-400 px-2 py-1 rounded text-sm">
+                            <span class="line-through decoration-stone-900">訂單 #{{ item.orderId }} x {{ item.qty
+                                }}</span>
+                            <div class="flex gap-1">
+                                <button @click="updateItemStatus(item, 'pending')"
+                                    class="text-xs text-yellow-300 hover:text-yellow-100 px-1" title="退回待處理">↩️</button>
+                                <button @click="updateItemStatus(item, 'shipped')"
+                                    class="bg-green-600 text-white text-xs px-2 py-0.5 rounded hover:bg-green-500">🚚
+                                    已完成</button>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- 已完成 (救回區) -->
+                    <div v-if="showCompletedItems && group.completed.length > 0"
+                        class="mt-2 pt-2 border-t border-stone-600 space-y-1 opacity-60">
+                        <div class="text-xs text-stone-400 mb-1">已完成 (歷史紀錄)</div>
+                        <div v-for="item in group.completed"
+                            class="flex justify-between items-center bg-black/30 text-stone-500 px-2 py-1 rounded text-sm">
+                            <span class="line-through decoration-stone-500">#{{ item.orderId }} x {{ item.qty }}</span>
+                            <button @click="updateItemStatus(item, 'roasted')"
+                                class="text-xs text-blue-400 hover:text-blue-200 px-1">↩️ 救回</button>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- 外觀設定 -->
+        <div class="bg-white p-6 rounded shadow mb-8 border-t-4 border-indigo-500">
+            <h2 class="text-xl font-bold mb-4 flex justify-between items-center">🎨 網站外觀設定 <button @click="saveSettings"
+                    class="text-sm bg-indigo-600 text-white px-3 py-1.5 rounded hover:bg-indigo-700">儲存設定</button></h2>
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <div>
+                    <label class="block text-sm font-bold mb-1 text-gray-600">橫幅圖片網址 (URL)</label>
+                    <input v-model="settings.banner_image" type="text"
+                        class="w-full border p-2 rounded text-sm bg-gray-50 placeholder-gray-300"
+                        placeholder="https://...">
+                    <div class="mt-2 flex items-center gap-2">
+                        <label
+                            class="cursor-pointer bg-stone-700 text-white px-3 py-1.5 rounded text-xs hover:bg-stone-800 flex items-center gap-1"><span>📷
+                                上傳圖片</span><input type="file" @change="uploadImage" class="hidden"
+                                accept="image/*"></label>
+                        <span v-if="isUploading" class="text-xs text-blue-600 animate-pulse">上傳中...</span>
+                    </div>
+                    <img :src="settings.banner_image" class="mt-2 h-32 w-full object-cover rounded border bg-gray-100"
+                        v-if="settings.banner_image">
+                </div>
+                <div class="space-y-3">
+                    <div><label class="block text-sm font-bold mb-1 text-gray-600">大標題</label><input
+                            v-model="settings.banner_title" type="text"
+                            class="w-full border p-2 rounded text-sm bg-gray-50"></div>
+                    <div><label class="block text-sm font-bold mb-1 text-gray-600">副標題</label><input
+                            v-model="settings.banner_subtitle" type="text"
+                            class="w-full border p-2 rounded text-sm bg-gray-50"></div>
+                </div>
+            </div>
+        </div>
+
+        <div class="grid grid-cols-1 lg:grid-cols-2 gap-8">
+            <!-- 訂單列表 -->
+            <div class="bg-white p-6 rounded shadow">
+                <h2 class="text-xl font-bold mb-4 border-b pb-2">訂單列表</h2>
+                <div v-if="orders.length === 0" class="text-center text-gray-400 py-4">尚無訂單</div>
+                <div class="space-y-4">
+                    <div v-for="order in orders" :key="order.id"
+                        class="border rounded p-4 bg-gray-50 hover:bg-white transition relative group">
+                        <div class="flex justify-between items-start">
+                            <div class="flex-1">
+                                <div class="flex items-center gap-2 mb-2">
+                                    <!-- 👇👇👇 修正版：清楚的打勾介面 👇👇👇 -->
+                                    <label
+                                        class="flex items-center cursor-pointer select-none border border-stone-300 px-2 py-0.5 rounded hover:bg-stone-100 bg-white transition"
+                                        :class="{'bg-green-50 border-green-300': order.is_production_counted}">
+                                        <input type="checkbox" v-model="order.is_production_counted"
+                                            @change="toggleOrderProduction(order)"
+                                            class="mr-1 w-4 h-4 accent-green-600">
+                                        <span class="text-xs font-bold"
+                                            :class="order.is_production_counted ? 'text-green-700' : 'text-stone-400'">
+                                            {{ order.is_production_counted ? '✅ 已排程' : '⬜ 加入排程' }}
+                                        </span>
+                                    </label>
+                                    <div class="font-bold text-lg">#{{ order.id }} {{ order.customer_name }}</div>
+                                </div>
+
+                                <div class="mt-2 text-sm">
+                                    <div v-if="order.address"
+                                        class="flex items-center gap-2 text-stone-800 font-bold bg-yellow-100 inline-block px-2 py-1 rounded mb-1">
+                                        🚚 {{ order.address }}</div>
+                                    <div class="text-gray-600">📞 {{ order.phone }}</div>
+                                    <div v-if="order.shipping_fee > 0"
+                                        class="inline-block bg-blue-50 text-blue-600 text-xs px-2 py-0.5 rounded border border-blue-100 mr-2">
+                                        🚚 運費: ${{ order.shipping_fee }}</div>
+                                    <div v-if="order.discount_note"
+                                        class="text-red-600 font-bold mt-1 bg-red-50 inline-block px-2 rounded border border-red-100 text-xs">
+                                        🏷️ {{ formatDiscountNote(order.discount_note) }}</div>
+                                    <div v-if="order.note"
+                                        class="mt-2 text-stone-600 bg-stone-100 p-2 rounded border border-stone-200 text-xs">
+                                        📝 備註：{{ order.note }}</div>
+                                </div>
+                                <div class="text-xs text-gray-400 mt-2">{{ order.date }}</div>
+                            </div>
+                            <div class="text-right ml-4 flex flex-col items-end">
+                                <div class="text-xl font-bold text-stone-700">NT$ {{ order.total }}</div>
+                                <div v-if="calculateOriginalTotal(order.items) !== (order.total - (order.shipping_fee || 0))"
+                                    class="text-xs text-gray-400 line-through">原價: {{
+                                    calculateOriginalTotal(order.items) }}</div>
+                                <div class="flex gap-2 mt-1">
+                                    <button @click="generateReceipt(order)"
+                                        class="text-xs bg-stone-700 text-white px-2 py-1 rounded hover:bg-stone-900 flex items-center gap-1">📸
+                                        圖片</button>
+                                    <button @click="exportOrderExcel(order)"
+                                        class="text-xs bg-green-600 text-white px-2 py-1 rounded hover:bg-green-700 flex items-center gap-1">📊
+                                        Excel</button>
+                                    <button @click="toggleDiscount(order)"
+                                        class="text-xs text-blue-600 hover:underline border border-blue-200 px-2 py-1 rounded">{{
+                                        order.showDiscountInput ? '取消' : '修改' }}</button>
+                                </div>
+                                <div v-if="order.showDiscountInput"
+                                    class="mt-2 bg-white p-3 rounded border border-stone-300 shadow-lg w-56 z-10 relative">
+                                    <div class="text-xs font-bold mb-1 text-gray-500">訂單金額設定</div>
+                                    <div class="flex items-center gap-2 mb-2"><span
+                                            class="text-xs w-8 text-right">折數:</span><input v-model="order.tempDiscount"
+                                            type="number" placeholder="例: 9"
+                                            class="flex-1 border p-1 text-sm rounded text-center"></div>
+                                    <div class="flex items-center gap-2 mb-2"><span
+                                            class="text-xs w-8 text-right">運費:</span><input v-model="order.tempShipping"
+                                            type="number" placeholder="0"
+                                            class="flex-1 border p-1 text-sm rounded text-center"></div>
+                                    <button @click="applyDiscount(order)"
+                                        class="w-full bg-stone-800 text-white text-xs py-1.5 rounded hover:bg-stone-700 mb-2">儲存</button>
+                                    <div class="border-t my-2"></div>
+                                    <button @click="resetPrice(order)"
+                                        class="w-full bg-gray-200 text-gray-700 text-xs py-1 rounded hover:bg-gray-300">↺
+                                        還原</button>
+                                </div>
+                                <transition name="fade"><span v-if="order.statusMessage" class="text-xs font-bold mt-1"
+                                        :class="order.statusType === 'success' ? 'text-green-600' : 'text-red-500'">{{
+                                        order.statusMessage }}</span></transition>
+                                <button @click="order.showDetails = !order.showDetails"
+                                    class="text-gray-500 text-sm underline hover:text-stone-800 mt-2">{{
+                                    order.showDetails ? '收起' : '明細' }}</button>
+                            </div>
+                        </div>
+                        <div v-if="order.showDetails" class="mt-4 border-t pt-2 bg-white p-2 rounded">
+                            <table class="w-full text-sm">
+                                <thead class="bg-gray-100">
+                                    <tr>
+                                        <th class="p-1 text-left">品名</th>
+                                        <th class="p-1 text-right">狀態</th>
+                                        <th class="p-1 text-right">數量</th>
+                                        <th class="p-1 text-right">單價</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    <tr v-for="item in parseItems(order.items)" class="border-b last:border-0">
+                                        <td class="p-1">{{ item.name }}<span v-if="!item.is_discountable"
+                                                class="text-xs bg-red-100 text-red-600 px-1 rounded ml-1">不折</span></td>
+                                        <td class="p-1 text-right text-xs"><span v-if="item.status === 'roasted'"
+                                                class="bg-gray-200 px-1 rounded">已備妥</span><span
+                                                v-else-if="item.status === 'shipped'"
+                                                class="bg-green-100 text-green-700 px-1 rounded">已完成</span><span v-else
+                                                class="text-red-500">待處理</span></td>
+                                        <td class="p-1 text-right font-bold">x {{ item.qty }}</td>
+                                        <td class="p-1 text-right">NT$ {{ item.price }}</td>
+                                    </tr>
+                                </tbody>
+                            </table>
+                            <div class="mt-3 text-right"><button @click="deleteOrder(order.id)"
+                                    class="text-red-500 text-xs hover:text-red-700 border border-red-200 px-2 py-1 rounded">刪除此訂單</button>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 商品管理 -->
+            <div class="bg-white p-6 rounded shadow h-fit">
+                <h2 class="text-xl font-bold mb-4 border-b pb-2 flex justify-between items-center">
+                    <span>{{ isEditing ? '✏️ 編輯模式' : '➕ 上架商品' }}</span>
+                    <button v-if="isEditing" @click="cancelEdit"
+                        class="text-xs bg-gray-200 px-2 py-1 rounded">取消編輯</button>
+                </h2>
+                <form @submit.prevent="saveProduct" class="space-y-3">
+                    <input v-model="productForm.name" placeholder="商品名稱" class="w-full border p-2 rounded">
+                    <div class="flex gap-2">
+                        <label
+                            class="w-1/2 flex items-center justify-center border rounded cursor-pointer hover:bg-gray-50 bg-white p-2"><input
+                                type="checkbox" v-model="productForm.is_discountable"
+                                class="mr-2 w-4 h-4 accent-blue-500"><span
+                                class="text-sm select-none">可打折</span></label>
+                        <label
+                            class="w-1/2 flex items-center justify-center border rounded cursor-pointer hover:bg-red-50 bg-white p-2 border-red-100"><input
+                                type="checkbox" v-model="productForm.is_new" class="mr-2 w-4 h-4 accent-red-500"><span
+                                class="text-sm font-bold text-red-600 select-none">✨ 新品</span></label>
+                    </div>
+                    <div class="flex gap-2">
+                        <input v-model="productForm.price" type="number" placeholder="價格"
+                            class="w-1/3 border p-2 rounded">
+                        <input v-model="productForm.weight" type="number" placeholder="重量"
+                            class="w-1/3 border p-2 rounded">
+                        <input v-model="productForm.category" type="text" placeholder="產區"
+                            class="w-1/3 border p-2 rounded">
+                    </div>
+                    <div class="bg-amber-50 p-3 rounded border border-amber-200 mt-2">
+                        <div class="text-xs font-bold text-amber-800 mb-2 border-b border-amber-200 pb-1">📦 庫存設定</div>
+                        <div class="flex gap-2 text-center">
+                            <div class="w-1/3"><label class="block text-xs text-gray-500 mb-1">現貨 (包)</label><input
+                                    v-model="productForm.stock_qty" type="number"
+                                    class="w-full border border-blue-300 p-1 rounded text-center font-bold text-blue-600 bg-white">
+                            </div>
+                            <div class="w-1/3"><label class="block text-xs text-gray-500 mb-1">生豆 (鍋)</label><input
+                                    v-model="productForm.raw_batches" type="number"
+                                    class="w-full border border-green-300 p-1 rounded text-center font-bold text-green-600 bg-white">
+                            </div>
+                            <div class="w-1/3"><label class="block text-xs text-gray-500 mb-1">1鍋產出</label><input
+                                    v-model="productForm.batch_yield" type="number"
+                                    class="w-full border p-1 rounded text-center text-gray-500 bg-white"></div>
+                        </div>
+                        <div class="text-right mt-2 text-xs text-gray-400">總可賣數量：<span
+                                class="font-bold text-amber-600 text-sm">{{ (parseInt(productForm.stock_qty)||0) +
+                                ((parseInt(productForm.raw_batches)||0) * (parseInt(productForm.batch_yield)||0))
+                                }}</span> 包</div>
+                    </div>
+                    <input v-model="productForm.unit" type="text" placeholder="單位" class="w-full border p-2 rounded">
+                    <textarea v-model="productForm.description" placeholder="簡介"
+                        class="w-full border p-2 rounded h-20"></textarea>
+                    <input v-model="productForm.image" placeholder="圖片網址 URL" class="w-full border p-2 rounded">
+                    <button type="submit"
+                        :class="isEditing ? 'bg-blue-600 hover:bg-blue-700' : 'bg-stone-800 hover:bg-stone-700'"
+                        class="w-full text-white py-2 rounded transition">{{ isEditing ? '確認修改' : '新增商品' }}</button>
+                </form>
+                <h3 class="text-lg font-bold mt-8 mb-2">架上商品</h3>
+                <ul class="space-y-2">
+                    <li v-for="product in sortedProducts" :key="product.id"
+                        class="flex justify-between items-center border p-2 rounded bg-gray-50">
+                        <div>
+                            <div class="font-bold flex items-center">
+                                <span class="bg-stone-200 text-stone-700 text-xs px-2 py-0.5 rounded mr-2">{{
+                                    product.category || '未分類' }}</span> {{ product.name }}
+                                <span v-if="product.is_new"
+                                    class="ml-2 text-xs bg-red-500 text-white px-1 rounded">NEW</span>
+                                <span v-if="!product.is_discountable"
+                                    class="ml-1 text-xs bg-gray-200 text-gray-500 px-1 rounded">不折</span>
+                            </div>
+                            <div class="text-xs text-gray-500">NT$ {{ product.price }}</div>
+                            <div class="mt-1 flex flex-wrap gap-1">
+                                <span
+                                    class="text-[10px] bg-blue-100 text-blue-700 px-1.5 rounded border border-blue-200">現貨:{{
+                                    product.stock_qty || 0 }}</span>
+                                <span
+                                    class="text-[10px] bg-green-100 text-green-700 px-1.5 rounded border border-green-200">生豆:{{
+                                    product.raw_batches || 0 }}鍋</span>
+                                <span
+                                    class="text-[10px] bg-gray-100 text-gray-600 px-1.5 rounded border border-gray-200">總量:{{
+                                    (product.stock_qty||0) + ((product.raw_batches||0)*(product.batch_yield||3))
+                                    }}</span>
+                            </div>
+                        </div>
+                        <div class="flex gap-2">
+                            <button @click="editProduct(product)"
+                                class="text-blue-500 hover:text-blue-700 text-sm border border-blue-200 px-2 rounded">編輯</button>
+                            <button @click="deleteProduct(product.id)"
+                                class="text-red-500 hover:text-red-700 text-sm border border-red-200 px-2 rounded">下架</button>
+                        </div>
+                    </li>
+                </ul>
+            </div>
+        </div>
+
+        <!-- 刪除確認視窗 -->
+        <div v-if="showDeleteModal"
+            class="fixed inset-0 bg-black/50 backdrop-blur-sm flex justify-center items-center z-50">
+            <div class="bg-white p-6 rounded-lg shadow-2xl w-96 border border-gray-200">
+                <h3 class="text-xl font-bold mb-4 text-stone-800">🗑️ 刪除訂單確認</h3>
+                <p class="mb-4 text-gray-600">請問這筆訂單的豆子狀況是？<br><span
+                        class="text-xs text-gray-400">(系統將依照您的選擇退回庫存)</span></p>
+                <div class="space-y-3">
+                    <button @click="confirmDelete('roasted')"
+                        class="w-full bg-stone-700 text-white py-3 rounded hover:bg-stone-900 flex justify-between px-4 items-center"><span>🔥
+                            已經烘了 / 現貨</span><span
+                            class="text-xs bg-stone-600 px-2 py-1 rounded text-stone-200">退回現貨</span></button>
+                    <button @click="confirmDelete('raw')"
+                        class="w-full bg-green-600 text-white py-3 rounded hover:bg-green-700 flex justify-between px-4 items-center"><span>🌱
+                            還沒烘 (或尚未包裝)</span><span
+                            class="text-xs bg-green-500 px-2 py-1 rounded text-green-100">還原成生豆</span></button>
+                </div>
+                <div class="mt-4 pt-4 border-t text-center"><button @click="showDeleteModal = false"
+                        class="text-gray-400 hover:text-gray-600 text-sm">取消操作</button></div>
+            </div>
+        </div>
+
+        <!-- 收據 (不變) -->
+        <div id="receipt-template">
+            <div class="text-center border-b-4 border-stone-800 pb-6 mb-8">
+                <h1 class="text-5xl font-bold tracking-widest text-stone-900 uppercase">Coffee Roasters</h1>
+                <p class="text-gray-500 text-lg mt-3 tracking-wider">自家烘焙 | 精品咖啡 | 器材週邊</p>
+            </div>
+            <table class="w-full text-lg mb-8 receipt-table border-collapse">
+                <tr>
+                    <td class="text-gray-500 font-bold w-32">日期：</td>
+                    <td class="text-right text-black">{{ receiptData.date }}</td>
+                </tr>
+                <tr>
+                    <td class="text-gray-500 font-bold">客戶姓名：</td>
+                    <td class="text-right font-bold text-xl text-black">{{ receiptData.customer_name }}</td>
+                </tr>
+                <tr>
+                    <td class="text-gray-500 font-bold">聯絡電話：</td>
+                    <td class="text-right text-black text-xl">{{ receiptData.phone }}</td>
+                </tr>
+                <tr v-if="receiptData.address">
+                    <td class="text-gray-500 font-bold align-top pt-2">收件地址：</td>
+                    <td class="text-right text-black align-top pt-2" style="max-width: 400px; line-height: 1.5;">{{
+                        receiptData.address }}</td>
+                </tr>
+                <tr v-if="receiptData.note">
+                    <td class="text-gray-500 font-bold align-top pt-4">訂單備註：</td>
+                    <td class="text-right align-top pt-4"><span
+                            class="bg-gray-100 text-stone-800 px-3 py-1 rounded font-bold">{{ receiptData.note }}</span>
+                    </td>
+                </tr>
+            </table>
+            <table class="w-full text-base mb-8 border-t-2 border-black">
+                <thead class="border-b border-gray-300">
+                    <tr>
+                        <th class="text-left py-3 font-bold text-black">品項</th>
+                        <th class="text-right py-3 font-bold text-black w-24">單價</th>
+                        <th class="text-right py-3 font-bold text-black w-16">數量</th>
+                        <th class="text-right py-3 font-bold text-black w-24">小計</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <tr v-for="item in parseItems(receiptData.items)" class="border-b border-gray-100">
+                        <td class="py-3 pr-2">
+                            <div class="font-bold text-lg text-black">{{ item.name }}</div>
+                            <div class="text-sm text-gray-500">{{ item.weight }}g / {{ item.unit }}</div>
+                        </td>
+                        <td class="text-right py-3 align-top text-black">${{ item.price }}</td>
+                        <td class="text-right py-3 align-top text-black">x{{ item.qty }}</td>
+                        <td class="text-right py-3 align-top font-bold text-black text-lg">${{ item.price * item.qty }}
+                        </td>
+                    </tr>
+                </tbody>
+            </table>
+            <div class="flex justify-between items-end border-t-4 border-stone-800 pt-6 mt-4">
+                <div class="text-left bg-gray-50 p-4 rounded border border-gray-200 shadow-sm">
+                    <div class="font-bold text-stone-800 mb-2 text-lg border-b border-gray-300 pb-1">🏦 匯款資訊</div>
+                    <div class="text-gray-600 mb-1">銀行：<span class="font-bold text-black text-lg">BankName</span></div>
+                    <div class="text-gray-600 mb-1">戶名：<span class="font-bold text-black text-lg">Name</span></div>
+                    <div class="text-gray-600">帳號：<span
+                            class="font-mono font-bold text-2xl text-black tracking-wider">BankID</span></div>
+                </div>
+                <div class="text-right">
+                    <div class="mb-1 text-gray-400 flex justify-end gap-4 items-center"><span class="text-sm">商品小計
+                            Subtotal</span><span class="text-lg font-bold"
+                            :class="{'line-through': calculateOriginalTotal(receiptData.items) > (receiptData.total - (receiptData.shipping_fee || 0))}">NT$
+                            {{ calculateOriginalTotal(receiptData.items) }}</span></div>
+                    <div v-if="calculateOriginalTotal(receiptData.items) > (receiptData.total - (receiptData.shipping_fee || 0))"
+                        class="mb-1 text-red-600 flex justify-end gap-4 items-center"><span
+                            class="text-sm font-bold bg-red-50 px-2 py-0.5 rounded border border-red-100">{{
+                            formatDiscountNote(receiptData.discount_note) }}</span><span class="text-lg font-bold">- NT$
+                            {{ calculateOriginalTotal(receiptData.items) - (receiptData.total -
+                            (receiptData.shipping_fee || 0)) }}</span></div>
+                    <div v-if="receiptData.shipping_fee > 0"
+                        class="mb-2 text-stone-600 flex justify-end gap-4 items-center border-b border-gray-300 pb-2">
+                        <span class="text-sm font-bold">🚚 運費 Shipping</span><span class="text-lg font-bold">+ NT$ {{
+                            receiptData.shipping_fee }}</span>
+                    </div>
+                    <div class="text-gray-500 text-sm mb-1 mt-2">總計金額 Total</div>
+                    <div class="text-5xl font-bold text-stone-900">NT$ {{ receiptData.total }}</div>
+                    <div class="text-sm text-gray-400 mt-3">感謝您的訂購，期待為您服務！</div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // 👇👇👇 請填入 Supabase 網址和 Key (重要) 👇👇👇
+        const SUPABASE_URL = 'YOUR_SUPABASE_URL_HERE';
+        const SUPABASE_KEY = 'YOUR_SUPABASE_ANON_KEY_HERE';
+        // 👆👆👆 
+        const { createClient } = supabase;
+        const supabaseClient = createClient(SUPABASE_URL, SUPABASE_KEY);
+        const { createApp } = Vue;
+
+        createApp({
+            data() {
+                return {
+                    orders: [],
+                    products: [],
+                    productForm: { id: null, name: '', price: '', description: '', image: '', weight: '', unit: '', category: '', is_discountable: true, is_new: false, stock_qty: 0, raw_batches: 0, batch_yield: 3 },
+                    settings: { banner_image: '', banner_title: '', banner_subtitle: '' },
+                    isEditing: false,
+                    receiptData: {},
+                    showDeleteModal: false,
+                    orderToDeleteId: null,
+                    isUploading: false,
+                    showCompletedItems: false // 👇 顯示已完成項目的開關
+                }
+            },
+            computed: {
+                sortedProducts() {
+                    return this.products.sort((a, b) => {
+                        const catA = (a.category || '').toString();
+                        const catB = (b.category || '').toString();
+                        if (catA !== catB) return catA.localeCompare(catB, "zh-Hant");
+                        return a.name.localeCompare(b.name, "zh-Hant");
+                    });
+                },
+                // 👇👇👇 烘焙儀表板：加入 completed 分類 👇👇👇
+                roastingDashboard() {
+                    const dashboard = {};
+                    this.orders.forEach(order => {
+                        if (!order.is_production_counted) return;
+
+                        const items = this.parseItems(order.items);
+                        items.forEach((item, index) => {
+                            if (!dashboard[item.name]) {
+                                dashboard[item.name] = { pendingCount: 0, roastedCount: 0, pending: [], roasted: [], completed: [] };
+                            }
+
+                            const itemDetail = { ...item, orderId: order.id, itemIndex: index };
+
+                            if (item.status === 'roasted') {
+                                dashboard[item.name].roastedCount += item.qty;
+                                dashboard[item.name].roasted.push(itemDetail);
+                            } else if (item.status === 'shipped') {
+                                // 這裡搜集已完成項目
+                                dashboard[item.name].completed.push(itemDetail);
+                            } else {
+                                dashboard[item.name].pendingCount += item.qty;
+                                dashboard[item.name].pending.push(itemDetail);
+                            }
+                        });
+                    });
+                    // 過濾掉全空的分類
+                    const finalDashboard = {};
+                    for (const key in dashboard) {
+                        const d = dashboard[key];
+                        if (d.pending.length > 0 || d.roasted.length > 0 || (this.showCompletedItems && d.completed.length > 0)) {
+                            finalDashboard[key] = d;
+                        }
+                    }
+                    return finalDashboard;
+                }
+            },
+            methods: {
+                async fetchData() {
+                    try {
+                        const orderRes = await fetch('/api/orders');
+                        const rawOrders = await orderRes.json();
+                        this.orders = rawOrders.map(o => ({
+                            ...o,
+                            is_production_counted: o.is_production_counted === true,
+                            showDetails: false,
+                            showDiscountInput: false,
+                            tempDiscount: '',
+                            tempShipping: o.shipping_fee || 0,
+                            statusMessage: '',
+                            statusType: ''
+                        }));
+                        const productRes = await fetch('/api/products');
+                        const prods = await productRes.json();
+                        this.products = prods.map(p => ({ ...p, is_discountable: p.is_discountable === 1, is_new: p.is_new === 1 }));
+                    } catch (e) { console.error("讀取失敗", e); }
+                },
+                async toggleOrderProduction(order) {
+                    try {
+                        await fetch(`/api/orders/${order.id}`, {
+                            method: 'PUT',
+                            headers: { 'Content-Type': 'application/json' },
+                            body: JSON.stringify({ is_production_counted: order.is_production_counted })
+                        });
+                    } catch (e) {
+                        alert('更新失敗');
+                        order.is_production_counted = !order.is_production_counted;
+                    }
+                },
+                async updateItemStatus(item, newStatus) {
+                    const order = this.orders.find(o => o.id === item.orderId);
+                    if (!order) return;
+                    const updatedItems = this.parseItems(order.items);
+                    updatedItems[item.itemIndex].status = newStatus;
+                    try {
+                        const res = await fetch(`/api/orders/${order.id}`, {
+                            method: 'PUT',
+                            headers: { 'Content-Type': 'application/json' },
+                            body: JSON.stringify({ items: updatedItems })
+                        });
+                        if (res.ok) { this.fetchData(); } else { alert('更新狀態失敗'); }
+                    } catch (e) { console.error(e); }
+                },
+                async fetchSettings() { try { const res = await fetch('/api/settings'); const data = await res.json(); this.settings = { ...this.settings, ...data }; } catch (e) { console.error(e); } },
+                async saveSettings() { try { const res = await fetch('/api/settings', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(this.settings) }); if (res.ok) alert('✅ 設定已更新！前台已生效'); else alert('❌ 更新失敗'); } catch (e) { alert('❌ 連線錯誤'); } },
+                async uploadImage(event) {
+                    const file = event.target.files[0]; if (!file) return; this.isUploading = true;
+                    try { const fileName = Date.now() + '_' + file.name.replace(/[^a-zA-Z0-9.]/g, ''); const { data, error } = await supabaseClient.storage.from('images').upload(fileName, file); if (error) throw error; const { data: publicUrlData } = supabaseClient.storage.from('images').getPublicUrl(fileName); this.settings.banner_image = publicUrlData.publicUrl; alert('✅ 上傳成功！記得按下「儲存設定」喔。'); } catch (error) { console.error(error); alert('❌ 上傳失敗: ' + error.message); } finally { this.isUploading = false; }
+                },
+                async generateReceipt(order) {
+                    this.receiptData = order; await this.$nextTick(); const element = document.getElementById("receipt-template"); if (!element) return;
+                    try { const canvas = await html2canvas(element, { scale: 2, useCORS: true }); const imgUrl = canvas.toDataURL("image/png"); const link = document.createElement("a"); link.href = imgUrl; link.download = `訂單_${order.customer_name}.png`; link.click(); this.showMessage(order, "📸 圖片已下載"); } catch (error) { alert("圖片產生失敗"); console.error(error); }
+                },
+                exportOrderExcel(order) {
+                    const allItems = this.parseItems(order.items); const discountableItems = allItems.filter(i => i.is_discountable); const otherItems = allItems.filter(i => !i.is_discountable);
+                    const listTotal = discountableItems.reduce((sum, i) => sum + (i.price * i.qty), 0); const otherTotal = otherItems.reduce((sum, i) => sum + (i.price * i.qty), 0);
+                    const shippingFee = order.shipping_fee || 0; let discountText = order.discount_note ? this.formatDiscountNote(order.discount_note) : "";
+                    const border = { top: { style: "thin" }, bottom: { style: "thin" }, left: { style: "thin" }, right: { style: "thin" } };
+                    const styleTitle = { font: { bold: true, sz: 16, color: { rgb: "D97706" } }, alignment: { horizontal: "center", vertical: "center" }, border: border };
+                    const styleHeader = { font: { bold: true }, alignment: { horizontal: "center", vertical: "center" }, fill: { fgColor: { rgb: "F3F4F6" } }, border: border };
+                    const styleLeft = { alignment: { horizontal: "left", vertical: "center", wrapText: true }, border: border };
+                    const styleCenter = { alignment: { horizontal: "center", vertical: "center", wrapText: true }, border: border };
+                    const getEmpty = () => ({ v: "", s: styleCenter }); const getEmptyLeft = () => ({ v: "", s: styleLeft });
+                    let wsData = []; wsData.push([{ v: "訂購單", s: styleTitle }, getEmpty(), getEmpty(), getEmpty()]); wsData.push([{ v: "品名", s: styleHeader }, { v: "數量(包/半磅)", s: styleHeader }, { v: "單價(元/半磅)", s: styleHeader }, { v: "小計", s: styleHeader }]);
+                    const minRows = 10; const rowsToFill = Math.max(discountableItems.length, minRows);
+                    for (let i = 0; i < rowsToFill; i++) { const item = discountableItems[i]; if (item) wsData.push([{ v: item.name, s: styleLeft }, { v: item.qty, s: styleCenter }, { v: item.price, s: styleCenter }, { v: item.price * item.qty, s: styleCenter }]); else wsData.push([getEmptyLeft(), getEmpty(), getEmpty(), getEmpty()]); }
+                    wsData.push([{ v: "合計", s: styleCenter }, getEmpty(), getEmpty(), { v: listTotal, s: styleCenter }]); wsData.push([{ v: discountText, s: styleCenter }, getEmpty(), getEmpty(), getEmpty()]); wsData.push([{ v: "其他費用", s: styleLeft }, { v: otherItems.map(i => i.name).join(','), s: styleCenter }, getEmpty(), { v: otherTotal, s: styleCenter }]); wsData.push([{ v: "運費", s: styleLeft }, getEmpty(), getEmpty(), { v: shippingFee, s: styleCenter }]); wsData.push([{ v: "總計", s: styleLeft }, getEmpty(), getEmpty(), { v: order.total, s: styleCenter }]); wsData.push([{ v: `備註：${order.note || ''}`, s: styleLeft }, getEmpty(), getEmpty(), getEmpty()]); wsData.push([{ v: "BankName\nBankID\n顧客姓名", s: styleLeft }, getEmpty(), getEmpty(), getEmpty()]); wsData.push([getEmptyLeft(), getEmpty(), getEmpty(), getEmpty()]); wsData.push([{ v: `顧客：${order.customer_name}`, s: styleLeft }, getEmpty(), getEmpty(), getEmpty()]); wsData.push([{ v: `地址：${order.address || ''}`, s: styleLeft }, getEmpty(), getEmpty(), getEmpty()]); wsData.push([{ v: `電話：${order.phone}`, s: styleLeft }, getEmpty(), getEmpty(), getEmpty()]); wsData.push([{ v: order.date, s: styleLeft }, getEmpty(), getEmpty(), getEmpty()]);
+                    const ws = XLSX.utils.aoa_to_sheet(wsData); const footerStart = 2 + rowsToFill; ws['!merges'] = [{ s: { r: 0, c: 0 }, e: { r: 0, c: 3 } }, { s: { r: footerStart + 1, c: 0 }, e: { r: footerStart + 1, c: 3 } }, { s: { r: footerStart + 2, c: 1 }, e: { r: footerStart + 2, c: 2 } }, { s: { r: footerStart + 3, c: 1 }, e: { r: footerStart + 3, c: 2 } }, { s: { r: footerStart + 4, c: 1 }, e: { r: footerStart + 4, c: 2 } }, { s: { r: footerStart + 5, c: 0 }, e: { r: footerStart + 5, c: 3 } }, { s: { r: footerStart + 6, c: 0 }, e: { r: footerStart + 6, c: 3 } }, { s: { r: footerStart + 7, c: 0 }, e: { r: footerStart + 7, c: 3 } }, { s: { r: footerStart + 8, c: 0 }, e: { r: footerStart + 8, c: 3 } }, { s: { r: footerStart + 9, c: 0 }, e: { r: footerStart + 9, c: 3 } }, { s: { r: footerStart + 10, c: 0 }, e: { r: footerStart + 10, c: 3 } }, { s: { r: footerStart + 11, c: 0 }, e: { r: footerStart + 11, c: 3 } }]; ws['!cols'] = [{ wch: 25 }, { wch: 15 }, { wch: 15 }, { wch: 15 }];
+                    const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, ws, "訂購單"); XLSX.writeFile(wb, `${order.customer_name}_訂購單.xlsx`);
+                },
+                calculateOriginalTotal(items) { const parsed = this.parseItems(items); if (!Array.isArray(parsed)) return 0; return parsed.reduce((sum, item) => sum + (item.price * item.qty), 0); },
+                formatDiscountNote(note) { if (!note) return '優惠折抵'; return note.replace('後台修改:', '').replace('後台修改：', '').trim(); },
+                showMessage(order, msg, type = 'success') { order.statusMessage = msg; order.statusType = type; setTimeout(() => { order.statusMessage = ''; }, 2000); },
+                toggleDiscount(order) { order.showDiscountInput = !order.showDiscountInput; },
+                async applyDiscount(order) { let rate = 1; const discountInput = parseFloat(order.tempDiscount); let discountNote = order.discount_note; if (!isNaN(discountInput) && discountInput > 0) { rate = discountInput < 10 ? discountInput / 10 : discountInput / 100; discountNote = `後台修改: ${discountInput} 折`; } const shippingInput = parseInt(order.tempShipping) || 0; const items = this.parseItems(order.items); let itemsTotal = 0; items.forEach(item => { const itemRate = item.is_discountable ? rate : 1; itemsTotal += item.price * item.qty * itemRate; }); itemsTotal = Math.round(itemsTotal); const newTotal = itemsTotal + shippingInput; await this.updateOrderTotal(order, newTotal, discountNote, shippingInput); },
+                async resetPrice(order) { const items = this.parseItems(order.items); const originalTotal = items.reduce((sum, item) => sum + (item.price * item.qty), 0); await this.updateOrderTotal(order, originalTotal, "", 0); order.tempDiscount = ''; order.tempShipping = 0; },
+                async updateOrderTotal(order, newTotal, note, shippingFee) { try { const res = await fetch(`/api/orders/${order.id}`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ total: newTotal, discount_note: note, shipping_fee: shippingFee }) }); if (res.ok) { order.total = newTotal; order.discount_note = note; order.shipping_fee = shippingFee; this.showMessage(order, "✅ 金額已更新"); order.showDiscountInput = false; } else { this.showMessage(order, "❌ 更新失敗", 'error'); } } catch (e) { this.showMessage(order, "❌ 連線錯誤", 'error'); } },
+                editProduct(product) { this.productForm = { ...product }; this.isEditing = true; window.scrollTo({ top: 0, behavior: 'smooth' }); },
+                cancelEdit() { this.productForm = { id: null, name: '', price: '', description: '', image: '', weight: '', unit: '', category: '', is_discountable: true, is_new: false, stock_qty: 0, raw_batches: 0, batch_yield: 3 }; this.isEditing = false; },
+                async saveProduct() { const url = this.isEditing ? `/api/products/${this.productForm.id}` : '/api/products'; const method = this.isEditing ? 'PUT' : 'POST'; try { const res = await fetch(url, { method: method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(this.productForm) }); if (!res.ok) throw new Error(await res.text()); this.cancelEdit(); this.fetchData(); } catch (e) { alert('操作失敗：' + e.message); } },
+                async deleteProduct(id) { if (!confirm('確定要下架嗎？')) return; await fetch(`/api/products/${id}`, { method: 'DELETE' }); this.fetchData(); },
+                deleteOrder(id) { this.orderToDeleteId = id; this.showDeleteModal = true; },
+                async confirmDelete(type) { if (!this.orderToDeleteId) return; await fetch(`/api/orders/${this.orderToDeleteId}?type=${type}`, { method: 'DELETE' }); this.showDeleteModal = false; this.orderToDeleteId = null; this.fetchData(); },
+                parseItems(jsonStr) { if (jsonStr === null || jsonStr === undefined) return []; if (Array.isArray(jsonStr)) return jsonStr; if (typeof jsonStr === 'string') { try { const res = JSON.parse(jsonStr); return Array.isArray(res) ? res : []; } catch (e) { return []; } } return []; }
+            },
+            mounted() { this.fetchData(); this.fetchSettings(); }
+        }).mount('#admin');
+    </script>
+</body>
+
+</html>

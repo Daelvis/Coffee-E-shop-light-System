@@ -1,0 +1,397 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>精品咖啡豆專賣</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script>
+        tailwind.config = {
+            darkMode: 'class',
+            theme: { extend: { colors: { stone: { 850: '#1f1f1f' } } } }
+        }
+    </script>
+    <script src="https://unpkg.com/vue@3/dist/vue.global.js"></script>
+    <style>
+        [v-cloak] {
+            display: none;
+        }
+
+        body {
+            transition: background-color 0.3s, color 0.3s;
+        }
+
+        .no-scrollbar::-webkit-scrollbar {
+            display: none;
+        }
+
+        .no-scrollbar {
+            -ms-overflow-style: none;
+            scrollbar-width: none;
+        }
+
+        @keyframes float {
+
+            0%,
+            100% {
+                transform: translateY(0);
+            }
+
+            50% {
+                transform: translateY(-5px);
+            }
+        }
+
+        .animate-float {
+            animation: float 3s ease-in-out infinite;
+        }
+
+        /* 漸層過渡動畫 */
+        .fade-enter-active,
+        .fade-leave-active {
+            transition: opacity 0.3s ease;
+        }
+
+        .fade-enter-from,
+        .fade-leave-to {
+            opacity: 0;
+        }
+    </style>
+</head>
+
+<body class="bg-stone-50 text-stone-800 font-sans dark:bg-stone-900 dark:text-stone-100 pb-20">
+
+    <div id="app" v-cloak>
+        <!-- 導覽列 -->
+        <nav class="bg-stone-900 text-white p-4 sticky top-0 z-50 shadow-md">
+            <div class="container mx-auto flex justify-between items-center">
+                <h1 class="text-xl font-bold tracking-widest cursor-pointer hover:text-yellow-500 transition"
+                    @click="selectedCategory = 'all'">☕ COFFEE ROASTERS</h1>
+                <div class="hidden md:flex h-full items-center mx-4">
+                    <a @click="selectedCategory = 'new'"
+                        :class="selectedCategory === 'new' ? 'text-yellow-400' : 'text-white'"
+                        class="mr-6 hover:text-yellow-400 font-bold transition flex items-center gap-1 cursor-pointer">✨
+                        新豆推薦</a>
+                    <div class="relative group h-full flex items-center cursor-pointer">
+                        <span class="hover:text-stone-300 py-2 font-bold flex items-center gap-1">🌍 產區導覽 <span
+                                class="text-xs">▼</span></span>
+                        <div
+                            class="absolute top-full left-1/2 -translate-x-1/2 mt-0 w-40 bg-white text-stone-800 rounded shadow-xl hidden group-hover:block overflow-hidden border border-gray-200 z-50">
+                            <a @click="selectedCategory = 'all'"
+                                class="block px-4 py-2 hover:bg-stone-100 border-b cursor-pointer font-bold text-stone-600">全部顯示</a>
+                            <a v-for="cat in categoryList" @click="selectedCategory = cat"
+                                class="block px-4 py-2 hover:bg-stone-100 cursor-pointer">{{ cat }}</a>
+                        </div>
+                    </div>
+                </div>
+                <div class="relative ml-2 md:ml-4 mr-4" @mouseenter="isDesktop ? showHelp = true : null"
+                    @mouseleave="isDesktop ? showHelp = false : null">
+                    <button @click="showHelp = !showHelp"
+                        class="bg-stone-800 hover:bg-stone-700 text-yellow-400 border border-stone-600 px-4 py-2 rounded-lg font-bold flex items-center gap-2 transition shadow-sm whitespace-nowrap">💡
+                        訂購說明</button>
+                    <div v-if="showHelp"
+                        class="absolute top-full right-0 md:left-1/2 md:-translate-x-1/2 mt-4 w-72 bg-white text-stone-800 p-5 shadow-xl rounded transform -rotate-1 border border-stone-200 z-50 text-sm leading-relaxed">
+                        <button @click.stop="showHelp = false"
+                            class="absolute top-2 right-3 text-stone-400 hover:text-black font-bold md:hidden text-lg">✕</button>
+                        <h3 class="font-bold border-b border-stone-200 pb-2 mb-3 text-center text-lg">📝 訂購須知</h3>
+                        <ul class="list-disc pl-4 space-y-2 text-stone-600 text-[16px]">
+                            <li>選購喜愛的咖啡豆放入購物車</li>
+                            <li>點選 + 或 - 即可放進或移出購物車，無需另外確認</li>
+                            <li>填寫收件資料送出訂單</li>
+                            <li>我會回傳訂購單給您</li>
+                            <li>待您確認並匯款後盡快為您烘焙出貨</li>
+                        </ul>
+                        <div class="mt-3 pt-2 border-t border-stone-200 font-bold text-stone-700">💬 聯絡我們 <div
+                                class="text-green-600 text-lg">LINE ID: lineID</div>
+                        </div>
+                    </div>
+                </div>
+                <div class="flex items-center">
+                    <button @click="toggleTheme" class="mr-6 text-xl hover:text-yellow-400 transition">{{ isDarkMode ?
+                        '🌙' : '☀️' }}</button>
+                    <button @click="showCart = !showCart" class="relative group hidden md:block"><span
+                            class="text-2xl">🛒</span><span v-if="cartTotalQty > 0"
+                            class="absolute -top-2 -right-2 bg-red-500 text-white text-xs font-bold rounded-full w-5 h-5 flex items-center justify-center border-2 border-stone-900">{{
+                            cartTotalQty }}</span></button>
+                </div>
+            </div>
+        </nav>
+
+        <!-- ================= 手機版橫向選單 (智慧雙向漸層版) ================= -->
+        <div
+            class="md:hidden sticky top-[60px] z-40 bg-stone-100 dark:bg-stone-900 border-b dark:border-stone-700 relative group">
+
+            <!-- 左側淡出 (當不是最左邊時顯示) -->
+            <transition name="fade">
+                <div v-show="showLeftGradient"
+                    class="pointer-events-none absolute inset-y-0 left-0 w-8 bg-gradient-to-r from-stone-100 to-transparent dark:from-stone-900 z-10">
+                </div>
+            </transition>
+
+            <!-- 滑動區塊 (綁定 scroll 事件) -->
+            <div ref="scrollContainer" @scroll="checkScroll"
+                class="p-3 overflow-x-auto whitespace-nowrap flex gap-3 no-scrollbar">
+                <button @click="selectedCategory = 'all'"
+                    :class="selectedCategory === 'all' ? 'bg-stone-800 text-white dark:bg-yellow-600' : 'bg-white text-stone-600 dark:bg-stone-800 dark:text-stone-400'"
+                    class="px-4 py-1.5 rounded-full text-sm font-bold shadow-sm border border-stone-200 dark:border-stone-600 transition shrink-0">全部</button>
+                <button @click="selectedCategory = 'new'"
+                    :class="selectedCategory === 'new' ? 'bg-red-600 text-white border-red-600' : 'bg-white text-red-600 border-red-100'"
+                    class="px-4 py-1.5 rounded-full text-sm font-bold shadow-sm border flex items-center gap-1 transition shrink-0">✨
+                    新品</button>
+                <button v-for="cat in categoryList" :key="cat" @click="selectedCategory = cat"
+                    :class="selectedCategory === cat ? 'bg-stone-800 text-white dark:bg-yellow-600' : 'bg-white text-stone-600 dark:bg-stone-800 dark:text-stone-400'"
+                    class="px-4 py-1.5 rounded-full text-sm font-bold shadow-sm border border-stone-200 dark:border-stone-600 transition shrink-0">{{
+                    cat }}</button>
+            </div>
+
+            <!-- 右側淡出 (當不是最右邊時顯示) -->
+            <transition name="fade">
+                <div v-show="showRightGradient"
+                    class="pointer-events-none absolute inset-y-0 right-0 w-8 bg-gradient-to-l from-stone-100 to-transparent dark:from-stone-900 z-10">
+                </div>
+            </transition>
+        </div>
+
+        <!-- Banner -->
+        <div class="relative w-full h-64 md:h-96 overflow-hidden">
+            <img :src="siteSettings.banner_image" referrerpolicy="no-referrer"
+                class="w-full h-full object-cover filter brightness-50 transition-opacity duration-500">
+            <div class="absolute inset-0 flex flex-col justify-center items-center text-white text-center p-4">
+                <h2 class="text-3xl md:text-5xl font-bold mb-3 drop-shadow-lg">{{ siteSettings.banner_title }}</h2>
+                <p class="text-lg md:text-xl text-gray-200 mb-6 drop-shadow-md">{{ siteSettings.banner_subtitle }}</p>
+                <a href="#shop-area"
+                    class="px-8 py-2 bg-yellow-600 hover:bg-yellow-500 rounded-full text-white font-bold transition shadow-lg transform hover:scale-105">開始選購</a>
+            </div>
+        </div>
+
+        <!-- 商品列表 -->
+        <div id="shop-area" class="container mx-auto p-6 scroll-mt-20">
+            <h2
+                class="text-2xl font-bold mb-6 border-l-4 border-stone-600 dark:border-stone-400 pl-3 flex items-center gap-2">
+                <span v-if="selectedCategory === 'all'">📜 精選豆單</span><span v-else-if="selectedCategory === 'new'"
+                    class="text-red-600">✨ 本月新品推薦</span><span v-else>🌍 {{ selectedCategory }}精選</span>
+            </h2>
+            <div class="grid grid-cols-1 md:grid-cols-3 gap-6">
+                <div v-for="product in filteredProducts" :key="product.id"
+                    class="bg-white dark:bg-stone-800 rounded-lg shadow hover:shadow-xl transition overflow-hidden flex flex-col group">
+                    <div class="overflow-hidden h-48 relative">
+                        <img :src="product.image"
+                            class="w-full h-full object-cover group-hover:scale-110 transition duration-500">
+                        <span v-if="product.category"
+                            class="absolute top-2 right-2 bg-black/70 text-white text-xs px-2 py-1 rounded backdrop-blur-sm shadow">{{
+                            product.category }}</span>
+                        <div class="absolute top-2 left-2 flex flex-col gap-1 items-start"><span v-if="product.is_new"
+                                class="bg-red-600 text-white text-xs px-2 py-1 rounded shadow-md font-bold tracking-wide animate-pulse">NEW</span><span
+                                v-if="!product.is_discountable"
+                                class="bg-gray-800 text-white text-xs px-2 py-1 rounded shadow opacity-90">不適用折扣</span>
+                        </div>
+                    </div>
+                    <div class="p-4 flex-1 flex flex-col">
+                        <div class="flex justify-between items-start mb-2 gap-2">
+                            <h3 class="text-lg font-bold text-stone-800 dark:text-stone-100 flex-1 leading-tight">{{
+                                product.name }}</h3><span
+                                class="shrink-0 whitespace-nowrap bg-stone-200 dark:bg-stone-700 dark:text-stone-300 text-stone-600 text-xs px-2 py-1 rounded mt-0.5">{{
+                                product.weight }}g / {{ product.unit }}</span>
+                        </div>
+                        <p class="text-stone-500 dark:text-stone-400 text-sm mb-4 whitespace-pre-line">{{
+                            product.description }}</p>
+                        <div class="mt-auto flex justify-between items-center">
+                            <div><span class="text-lg font-bold text-stone-700 dark:text-yellow-500">NT$ {{
+                                    product.price }}</span>
+                                <div class="text-xs text-gray-400 mt-1">庫存: {{ getMaxStock(product) > 0 ? '供應中' : '已售完'
+                                    }}<span v-if="getMaxStock(product) <= 2 && getMaxStock(product) > 0"
+                                        class="text-red-500 font-bold">(剩 {{ getMaxStock(product) }} 包)</span></div>
+                            </div>
+                            <div
+                                class="flex items-center border border-stone-300 dark:border-stone-600 rounded bg-stone-50 dark:bg-stone-700">
+                                <button @click="updateQty(product, -1)"
+                                    class="px-3 py-1 hover:bg-gray-200 dark:hover:bg-stone-600 text-stone-600 dark:text-stone-300 font-bold"
+                                    :disabled="getQty(product.id) === 0">-</button><span
+                                    class="px-3 font-bold w-8 text-center text-stone-800 dark:text-stone-100">{{
+                                    getQty(product.id) }}</span><button @click="updateQty(product, 1)"
+                                    class="px-3 py-1 hover:bg-gray-200 dark:hover:bg-stone-600 text-stone-800 dark:text-stone-100 font-bold"
+                                    :disabled="getQty(product.id) >= getMaxStock(product)"
+                                    :class="{'opacity-30 cursor-not-allowed': getQty(product.id) >= getMaxStock(product)}">+</button>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+            <div v-if="filteredProducts.length === 0" class="text-center py-20">
+                <div class="text-6xl mb-4">📭</div>
+                <div class="text-gray-500 dark:text-gray-400 text-lg"><span
+                        v-if="selectedCategory === 'new'">目前沒有新品喔，敬請期待！</span><span v-else>此分類目前沒有商品</span></div><button
+                    @click="selectedCategory = 'all'" class="mt-4 text-yellow-600 hover:underline">回到全部商品</button>
+            </div>
+        </div>
+
+        <!-- 懸浮購物車 -->
+        <button @click="showCart = !showCart"
+            class="fixed bottom-6 right-6 z-50 bg-white text-stone-900 w-16 h-16 rounded-full shadow-2xl flex items-center justify-center transform hover:scale-110 transition duration-300 animate-float border-2 border-stone-200"><span
+                class="text-3xl">🛒</span><span v-if="cartTotalQty > 0"
+                class="absolute -top-1 -right-1 bg-red-600 text-white text-xs font-bold rounded-full w-6 h-6 flex items-center justify-center border-2 border-white animate-bounce">{{
+                cartTotalQty }}</span></button>
+
+        <!-- 購物車 Modal -->
+        <div v-if="showCart"
+            class="fixed inset-0 bg-black/50 backdrop-blur-sm flex justify-end z-[60] transition-opacity">
+            <div
+                class="bg-white dark:bg-stone-800 w-full md:w-96 h-full shadow-2xl flex flex-col transform transition-transform">
+                <div
+                    class="p-4 bg-stone-100 dark:bg-stone-900 flex justify-between items-center border-b dark:border-stone-700">
+                    <h2 class="font-bold text-lg">您的購物車</h2><button @click="showCart = false"
+                        class="text-2xl hover:text-red-500">&times;</button>
+                </div>
+                <div class="flex-1 overflow-y-auto p-4">
+                    <div v-if="cart.length === 0" class="text-center text-gray-500 dark:text-gray-400 mt-10">購物車是空的
+                    </div>
+                    <div v-for="item in cart" :key="item.id"
+                        class="flex justify-between items-center mb-4 border-b dark:border-stone-700 pb-2 last:border-0">
+                        <div>
+                            <div class="font-bold">{{ item.name }}<span v-if="!item.is_discountable"
+                                    class="text-xs bg-red-100 text-red-600 px-1 rounded ml-1">不折</span></div>
+                            <div class="text-xs text-stone-500 dark:text-stone-400">{{ item.weight }}g / {{ item.unit }}
+                            </div>
+                            <div class="text-sm mt-1 text-blue-600 dark:text-blue-400">NT$ {{ item.price }} x {{
+                                item.qty }}</div>
+                        </div>
+                        <div class="flex items-center border dark:border-stone-600 rounded"><button
+                                @click="updateQty(item, -1)"
+                                class="px-2 hover:bg-gray-100 dark:hover:bg-stone-700">-</button><span
+                                class="px-2 text-sm">{{ item.qty }}</span><button @click="updateQty(item, 1)"
+                                class="px-2 hover:bg-gray-100 dark:hover:bg-stone-700"
+                                :disabled="item.qty >= getMaxStock(item)">+</button></div>
+                    </div>
+                </div>
+                <div class="p-4 bg-stone-50 dark:bg-stone-900 border-t dark:border-stone-700">
+                    <div class="flex justify-between text-xl font-bold mb-4"><span>總計</span><span
+                            class="text-red-600 dark:text-red-400">NT$ {{ cartTotalAmount }}</span></div>
+                    <div v-if="cart.length > 0" class="space-y-3">
+                        <p class="text-xs text-red-500 font-bold">* 姓名與電話為必填</p><input v-model="orderForm.name"
+                            type="text" placeholder="收件人姓名"
+                            class="w-full border p-2 rounded dark:bg-stone-700 dark:border-stone-600 dark:text-white"><input
+                            v-model="orderForm.phone" type="tel" inputmode="numeric" pattern="[0-9]*" placeholder="聯絡電話"
+                            class="w-full border p-2 rounded dark:bg-stone-700 dark:border-stone-600 dark:text-white"><input
+                            v-model="orderForm.address" type="text" placeholder="收件地址 (選填)"
+                            class="w-full border p-2 rounded dark:bg-stone-700 dark:border-stone-600 dark:text-white"><input
+                            v-model="orderForm.email" type="email" placeholder="電子信箱或Line (選填)"
+                            class="w-full border p-2 rounded dark:bg-stone-700 dark:border-stone-600 dark:text-white"><textarea
+                            v-model="orderForm.note" placeholder="備註 / 其他要求 (例如：磨粉粗細、焙度...)"
+                            class="w-full border p-2 rounded h-20 dark:bg-stone-700 dark:border-stone-600 dark:text-white resize-none"></textarea><button
+                            @click="submitOrder"
+                            class="w-full bg-green-600 text-white py-3 rounded font-bold hover:bg-green-700 transition shadow-md">送出訂單</button>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <footer class="bg-stone-900 text-stone-400 py-8 mt-12 text-center text-sm">
+        <div class="container mx-auto">
+            <p class="mb-2 tracking-widest">© COFFEE ROASTERS</p>
+            <p class="mb-4">自家烘焙 | 精品咖啡 | 器材週邊</p>
+            <div class="inline-block border border-stone-700 rounded px-6 py-3 bg-stone-800">
+                <div class="flex items-center justify-center gap-3"><span
+                        class="bg-green-500 text-white text-xs font-bold px-1 rounded">LINE</span><span
+                        class="text-lg font-bold text-white tracking-wide">lineID</span></div>
+                <div class="text-xs text-stone-500 mt-1">歡迎加入好友詢問</div>
+            </div>
+        </div>
+    </footer>
+
+    <script>
+        const { createApp } = Vue;
+        createApp({
+            data() {
+                return {
+                    products: [],
+                    cart: [],
+                    showCart: false,
+                    orderForm: { name: '', email: '', phone: '', address: '', note: '' },
+                    selectedCategory: 'all',
+                    isDarkMode: false,
+                    showHelp: false,
+                    isDesktop: window.innerWidth >= 768,
+                    siteSettings: {
+                        banner_image: 'https://images.unsplash.com/photo-1497935586351-b67a49e012bf?auto=format&fit=crop&w=1200&q=80',
+                        banner_title: '專注每一顆豆子的靈魂',
+                        banner_subtitle: '自家烘焙 | 新鮮直送 | 極致風味'
+                    },
+                    // 👇 滑動漸層控制變數
+                    showLeftGradient: false,
+                    showRightGradient: true
+                }
+            },
+            computed: {
+                categoryList() {
+                    const rawCats = this.products.map(p => p.category).filter(c => c && c.trim() !== '');
+                    const uniqueCats = [...new Set(rawCats)];
+                    const forceTop = ["新品推薦", "禮盒專區"];
+                    const forceBottom = ["商業豆", "混合豆", "器材", "周邊耗材"];
+                    const topList = forceTop.filter(c => uniqueCats.includes(c));
+                    const bottomList = forceBottom.filter(c => uniqueCats.includes(c));
+                    let middleList = uniqueCats.filter(c => !forceTop.includes(c) && !forceBottom.includes(c));
+                    middleList.sort((a, b) => a.localeCompare(b, "zh-Hant"));
+                    return [...topList, ...middleList, ...bottomList];
+                },
+                filteredProducts() {
+                    let result = [];
+                    if (this.selectedCategory === 'all') { result = [...this.products]; }
+                    else if (this.selectedCategory === 'new') { result = this.products.filter(p => p.is_new); }
+                    else { result = this.products.filter(p => p.category === this.selectedCategory); }
+
+                    const bottomOrder = ["商業豆", "混合豆", "器材", "周邊耗材"];
+                    return result.sort((a, b) => {
+                        const catA = (a.category || '').trim();
+                        const catB = (b.category || '').trim();
+                        const indexA = bottomOrder.indexOf(catA);
+                        const indexB = bottomOrder.indexOf(catB);
+                        if (indexA === -1 && indexB === -1) { if (catA !== catB) return catA.localeCompare(catB, "zh-Hant"); return a.price - b.price; }
+                        if (indexA === -1 && indexB !== -1) return -1;
+                        if (indexA !== -1 && indexB === -1) return 1;
+                        if (indexA !== indexB) return indexA - indexB;
+                        return a.price - b.price;
+                    });
+                },
+                cartTotalAmount() { return this.cart.reduce((sum, item) => sum + (item.price * item.qty), 0); },
+                cartTotalQty() { return this.cart.reduce((sum, item) => sum + item.qty, 0); }
+            },
+            methods: {
+                async fetchProducts() { try { const res = await fetch('/api/products'); const prods = await res.json(); this.products = prods.map(p => ({ ...p, is_discountable: p.is_discountable === 1, is_new: p.is_new === 1 })); } catch (e) { console.error("無法連線到伺服器"); } },
+                async fetchSettings() { try { const res = await fetch('/api/settings'); if (res.ok) { const data = await res.json(); if (data.banner_image) this.siteSettings.banner_image = data.banner_image; if (data.banner_title) this.siteSettings.banner_title = data.banner_title; if (data.banner_subtitle) this.siteSettings.banner_subtitle = data.banner_subtitle; } } catch (e) { console.error("無法讀取設定"); } },
+                getMaxStock(product) { const current = parseInt(product.stock_qty) || 0; const raw = parseInt(product.raw_batches) || 0; const yieldNum = parseInt(product.batch_yield) || 3; return current + (raw * yieldNum); },
+                getQty(productId) { const item = this.cart.find(i => i.id === productId); return item ? item.qty : 0; },
+                updateQty(product, change) { const index = this.cart.findIndex(i => i.id === product.id); if (index === -1) { if (change > 0) this.cart.push({ ...product, qty: 1 }); } else { this.cart[index].qty += change; if (this.cart[index].qty <= 0) this.cart.splice(index, 1); } },
+                toggleTheme() { this.isDarkMode = !this.isDarkMode; if (this.isDarkMode) document.documentElement.classList.add('dark'); else document.documentElement.classList.remove('dark'); },
+                async submitOrder() {
+                    if (!this.orderForm.name || !this.orderForm.phone) { alert('請填寫必填欄位 (姓名、電話)'); return; }
+                    const orderData = { customer_name: this.orderForm.name, email: this.orderForm.email, phone: this.orderForm.phone, address: this.orderForm.address, note: this.orderForm.note, total: this.cartTotalAmount, items: this.cart };
+                    const res = await fetch('/api/orders', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(orderData) });
+                    if (res.ok) { alert('訂單已送出！我們會盡快聯繫您。'); this.cart = []; this.showCart = false; this.orderForm = { name: '', email: '', phone: '', address: '' }; this.fetchProducts(); } else { const err = await res.json(); alert('送出失敗: ' + (err.error || '未知錯誤')); }
+                },
+                // 👇 檢查滑動位置，控制漸層顯示
+                checkScroll() {
+                    const el = this.$refs.scrollContainer;
+                    if (!el) return;
+                    // 有一點點誤差容忍 (1px)
+                    this.showLeftGradient = el.scrollLeft > 1;
+                    this.showRightGradient = el.scrollLeft + el.clientWidth < el.scrollWidth - 1;
+                }
+            },
+            mounted() {
+                this.fetchProducts();
+                this.fetchSettings();
+                if (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches) this.toggleTheme();
+                window.addEventListener('resize', () => { this.isDesktop = window.innerWidth >= 768; });
+            },
+            updated() {
+                // 當畫面更新 (例如載入新商品類別) 時，重新檢查一次滑動條
+                this.checkScroll();
+            }
+        }).mount('#app');
+    </script>
+</body>
+
+
+</html>
